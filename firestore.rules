@@ -1,0 +1,64 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helper functions ──────────────────────────────────────────────
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isMatchOwner(matchCode) {
+      return isAuthenticated() &&
+        request.auth.uid == resource.data.createdBy;
+    }
+
+    function isMatchParticipant(matchCode) {
+      return isAuthenticated() &&
+        (request.auth.uid == resource.data.createdBy ||
+         request.auth.token.email_verified == true);
+    }
+
+    function validMatchData() {
+      return request.resource.data.keys() == [
+        'matchCode', 'title', 'team1Name', 'team2Name', 'team1Flag',
+        'team2Flag', 'maxOvers', 'currentInning', 'status', 'target',
+        'result', 'winner', 'createdBy', 'createdAt', 'updatedAt',
+        'team1', 'team2', 'ballByBall'
+      ];
+    }
+
+    function validTeamData(teamData) {
+      return teamData.keys() == [
+        'name', 'flag', 'players', 'score', 'wickets', 'overs',
+        'balls', 'extras', 'recentBalls'
+      ];
+    }
+
+    // ── Matches collection ────────────────────────────────────────────
+    match /matches/{matchCode} {
+
+      // Read: any authenticated user can read matches
+      allow read: if isAuthenticated();
+
+      // Create: only authenticated users can create matches
+      allow create: if isAuthenticated()
+        && validMatchData()
+        && request.resource.data.createdBy == request.auth.uid;
+
+      // Update: only match owner can update scores/status
+      allow update: if isMatchOwner(matchCode)
+        && validMatchData();
+
+      // Delete: only match owner can delete
+      allow delete: if isMatchOwner(matchCode);
+    }
+
+    // ── Users collection ─────────────────────────────────────────────
+    match /users/{userId} {
+      allow read: if isAuthenticated() && userId == request.auth.uid;
+      allow create: if isAuthenticated() && userId == request.auth.uid;
+      allow update: if isAuthenticated() && userId == request.auth.uid;
+      allow delete: if false; // Prevent user deletion via client
+    }
+  }
+}
